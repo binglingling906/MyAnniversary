@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <!-- 保持 meta viewport，user-scalable=no 仍然保留以避免缩放破版 -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>星河 · 我们的十年 (V39 Final Rhythm)</title>
+    <style>
+        /* ---------- 全局 & 移动 100vh 修复 ---------- */
+        :root { --vh: 1vh; }
+        html, body {
+            height: 100%;
+            width: 100%;
+            margin: 0;
+            background: #000;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+            touch-action: none; /* 禁止浏览器默认手势干扰 */
+        }
+        body {
+            font-family: "Microsoft YaHei", "PingFang SC", "Helvetica Neue", Helvetica, Arial, sans-serif;
+            user-select: none;
+            cursor: pointer;
+            overflow: hidden; /* canvas 全屏，隐藏滚动 */
+        }
+
+        /* Canvas 占满真实可见高度（解决移动端地址栏导致的 100vh 不稳定） */
+        canvas {
+            display: block;
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: calc(var(--vh) * 100);
+            z-index: 1;
+        }
+
+        /* 1. 电影开场 */
+        #intro-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: calc(var(--vh) * 100);
+            background: #000; z-index: 999;
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            pointer-events: none;
+            animation: fadeOut 1.5s ease-in-out 3.5s forwards;
+        }
+
+        .cinematic-text {
+            color: #d4af37; font-size: 28px; letter-spacing: 12px; font-weight: 300;
+            opacity: 0; text-shadow: 0 0 40px rgba(212, 175, 55, 0.8);
+            animation: textIn 3s ease-out forwards;
+            text-align: center;
+            padding: 0 12px;
+        }
+
+        .sub-text {
+            color: rgba(255,255,255,0.6); font-size: 14px; letter-spacing: 6px;
+            margin-top: 20px; opacity: 0;
+            animation: textIn 3s ease-out 1s forwards;
+            text-align: center;
+        }
+
+        /* 2. 交互提示层 (HUD) */
+        #ui-layer {
+            position: fixed; bottom: 6vh; width: 100%; text-align: center;
+            z-index: 20; pointer-events: none;
+            opacity: 0; /* 初始隐藏 */
+            transition: opacity 0.8s; /* 淡入淡出过渡 */
+        }
+        
+        /* 初始入场动画 */
+        .first-fade-in { animation: fadeIn 2s ease-out 4s forwards; }
+
+        /* 悬浮呼吸动画容器 */
+        .floating-container {
+            display: inline-block;
+            animation: float 3s ease-in-out infinite;
+            pointer-events: auto;
+        }
+
+        /* 鼠标图标（手机上当图标展示） */
+        .mouse-icon {
+            width: 42px; height: 66px;
+            border: 2px solid rgba(212, 175, 55, 0.9);
+            border-radius: 15px;
+            margin: 0 auto 12px auto;
+            position: relative;
+            box-shadow: 0 0 18px rgba(212, 175, 55, 0.35);
+        }
+        
+        .mouse-wheel {
+            width: 6px; height: 12px; background: #fff;
+            position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+            border-radius: 3px;
+            animation: scroll 1.5s infinite;
+        }
+
+        /* 文字提示 */
+        .hint {
+            color: #d4af37; font-size: 14px; letter-spacing: 4px; 
+            text-transform: uppercase; font-weight: bold;
+            text-shadow: 0 0 10px rgba(212, 175, 55, 0.5);
+        }
+
+        /* 进度条 */
+        .progress-line {
+            position: fixed; bottom: 0; left: 0; height: 3px; background: #d4af37;
+            width: 0%; box-shadow: 0 0 15px #d4af37; transition: width 1s ease-out; z-index: 30;
+        }
+
+        /* 小屏/大屏的微调 */
+        @media (max-width: 767px) {
+            .cinematic-text { font-size: 20px; letter-spacing: 8px; }
+            .sub-text { font-size: 12px; letter-spacing: 4px; }
+            .hint { font-size: 13px; letter-spacing: 3px; }
+            .mouse-icon { width: 36px; height: 56px; }
+            .mouse-wheel { width: 4px; height: 10px; top: 10px; }
+        }
+
+        /* 动画定义 */
+        @keyframes textIn { 0% {opacity: 0; transform: scale(1.12);} 100% {opacity: 1; transform: scale(1);} }
+        @keyframes fadeOut { to {opacity: 0; pointer-events: none;} }
+        @keyframes fadeIn { to {opacity: 1;} }
+        @keyframes scroll { 0% {opacity: 1; top: 12px;} 100% {opacity: 0; top: 28px;} }
+        @keyframes float {
+            0% { transform: translateY(0px); opacity: 0.86; }
+            50% { transform: translateY(-8px); opacity: 1; }
+            100% { transform: translateY(0px); opacity: 0.86; }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- background music：playsinline + preload，实际播放通过用户手势触发 -->
+    <audio id="bgm" loop playsinline preload="auto">
+        <source src="music.mp3" type="audio/mpeg">
+    </audio>
+
+    <div id="intro-overlay">
+        <div class="cinematic-text">THE JOURNEY</div>
+        <div class="sub-text">2016 - 2025 · 专属记忆</div>
+    </div>
+
+    <div id="ui-layer" class="first-fade-in">
+        <div class="floating-container" id="floating-touch-target">
+            <div class="mouse-icon"><div class="mouse-wheel"></div></div>
+            <div class="hint">点击屏幕 · 继续旅程</div>
+        </div>
+    </div>
+
+    <div class="progress-line" id="progress-bar"></div>
+
+    <!-- three.js & tween.js - 使用 CDN（与你原版相同） -->
+    <script src="https://cdn.staticfile.org/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.staticfile.org/tween.js/18.6.4/tween.umd.js"></script>
+
+    <script>
+        /***********************************************
+         * 兼容移动端 & 性能优化的完整脚本（已集成）
+         ***********************************************/
+
+        // ---------- 全局：响应式 vh 修复 ----------
+        function updateVH() {
+            const vh = window.innerHeight * 0.01;
+            document.documentElement.style.setProperty('--vh', `${vh}px`);
+        }
+        updateVH();
+        window.addEventListener('resize', updateVH);
+
+        // ---------- 动态配置（移动端降粒子数） ----------
+        const isMobileDevice = () => {
+            return (typeof window !== 'undefined') && (window.innerWidth <= 767 || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent));
+        };
+
+        const config = {
+            particleCount: isMobileDevice() ? 18000 : 35000,
+            baseSize: isMobileDevice() ? 1.6 : 2.2,
+            colors: {
+                gold: [0xF7E7CE, 0xD4AF37],
+                white: [0xE0E0E0, 0xFFFFFF],
+                blue: [0x87CEEB, 0xFFFFFF],
+                red: [0xFF007F, 0xFFD700]
+            }
+        };
+
+        const timeline = [
+            { date: "2016.12.12", title: "缘起 · 领证", sub: "程海晖 & 胡雪莲", colors: config.colors.gold },
+            { date: "2017.12.12", title: "一周年", sub: "纸婚 · 一纸婚书 许诺终生", colors: config.colors.white },
+            { date: "2018.09.13", title: "天使降临", sub: "爱子：程子涵 (Taotao)", colors: config.colors.blue, scale: 1.3 },
+            { date: "2018.12.12", title: "二周年", sub: "棉婚 · 温柔相待 彼此温暖", colors: config.colors.white },
+            { date: "2019.12.12", title: "三周年", sub: "皮婚 · 韧性相守 更加包容", colors: config.colors.white },
+            { date: "2020.12.12", title: "四周年", sub: "花果婚 · 开花结果 生活芬芳", colors: config.colors.white },
+            { date: "2021.12.12", title: "五周年", sub: "木婚 · 落地生根 同甘共苦", colors: config.colors.gold },
+            { date: "2022.12.12", title: "六周年", sub: "糖婚 · 甜甜蜜蜜 难舍难分", colors: config.colors.gold },
+            { date: "2023.12.12", title: "七周年", sub: "铜婚 · 感情坚固 不生锈蚀", colors: config.colors.gold },
+            { date: "2024.12.12", title: "八周年", sub: "陶婚 · 历经烈火 更加精美", colors: config.colors.gold },
+            { date: "2025.12.12", title: "九周年快乐", sub: "柳婚 · 风吹不折 长长久久", colors: config.colors.red },
+            { date: "∞", title: "时光往复 爱意如初", sub: "愿全家 蒸蒸日上 幸福安康", colors: config.colors.gold, type: 'heart' }
+        ];
+
+        // ---------- three.js 关键变量 ----------
+        let scene, camera, renderer, particles, geometry;
+        let currentIndex = -1;
+        let isTransitioning = false;
+        let isGalaxyMode = true;
+        let musicPlaying = false;
+        const shapeCache = [];
+
+        // ---------- 初始化 ----------
+        function init() {
+            // scene & fog
+            scene = new THREE.Scene();
+            scene.fog = new THREE.FogExp2(0x000000, 0.002);
+
+            // camera - FOV & position 根据屏幕自适应
+            const mobile = isMobileDevice();
+            camera = new THREE.PerspectiveCamera(mobile ? 90 : 75, window.innerWidth / window.innerHeight, 0.1, 5000);
+            camera.position.z = mobile ? 260 : 180;
+            camera.updateProjectionMatrix();
+
+            // renderer
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.domElement.style.width = "100%";
+            renderer.domElement.style.height = "calc(var(--vh) * 100)";
+            renderer.domElement.style.position = "absolute";
+            renderer.domElement.style.top = "0";
+            renderer.domElement.style.left = "0";
+            document.body.appendChild(renderer.domElement);
+
+            // 创建粒子与场景
+            createGalaxy();
+
+            // 事件
+            window.addEventListener('resize', onResize, { passive: true });
+            // 交互：统一触控/点击，避免双触发
+            let touched = false;
+            function interactionHandler(ev) {
+                if (!touched) touched = true;
+                handleInteraction();
+            }
+            // 绑定到 document 与提示目标，确保 iOS 第一次触控能触发播放
+            document.addEventListener('click', interactionHandler, { passive: true });
+            document.addEventListener('touchstart', interactionHandler, { passive: true });
+            const target = document.getElementById('floating-touch-target');
+            if (target) {
+                target.addEventListener('click', interactionHandler, { passive: true });
+                target.addEventListener('touchstart', interactionHandler, { passive: true });
+            }
+
+            animate();
+            // 预热/生成点阵（渐进式）
+            preloadShapes();
+        }
+
+        // ---------- 交互（播放音乐 + 切换） ----------
+        function handleInteraction() {
+            // 音乐逻辑：iOS/Android 需要用户手势触发播放（已在 touchstart/click 中）
+            if (!musicPlaying) {
+                const audio = document.getElementById('bgm');
+                if (audio) {
+                    // iOS 有时要求先 set volume / play promise
+                    audio.play().then(() => {
+                        musicPlaying = true;
+                    }).catch((err) => {
+                        // 尝试静音再播放（极端兼容）
+                        try { audio.muted = false; audio.play(); musicPlaying = true; } catch(e) {}
+                    });
+                }
+            }
+
+            // 正在切换中，禁止重复点击
+            if (isTransitioning) return;
+
+            // 隐藏提示层
+            const ui = document.getElementById('ui-layer');
+            if (ui) {
+                ui.classList.remove('first-fade-in');
+                ui.style.opacity = '0';
+            }
+
+            // 切换到下一张
+            nextSlide();
+        }
+
+        // ---------- 下一页 / morph 控制 ----------
+        function nextSlide() {
+            if (shapeCache.length < 2) return;
+            isTransitioning = true;
+            isGalaxyMode = false;
+
+            currentIndex++;
+            if (currentIndex >= timeline.length) currentIndex = 0;
+
+            const progressEl = document.getElementById('progress-bar');
+            if (progressEl) {
+                progressEl.style.width = ((currentIndex + 1) / timeline.length) * 100 + '%';
+            }
+
+            const target = shapeCache[currentIndex + 1] || shapeCache[0];
+            const data = timeline[currentIndex];
+
+            morphTo(target, data.colors);
+        }
+
+        function morphTo(targetPts, colors) {
+            const pos = geometry.attributes.position.array;
+            const col = geometry.attributes.color.array;
+            const c1 = new THREE.Color(colors[0]), c2 = new THREE.Color(colors[1]);
+
+            TWEEN.removeAll();
+            // 随机索引以获得动态感
+            const indices = Array.from({ length: config.particleCount }, (_, k) => k).sort(() => Math.random() - 0.5);
+
+            let finished = 0;
+            for (let i = 0; i < config.particleCount; i++) {
+                const idx = indices[i];
+                let tx, ty, tz;
+                if (i < targetPts.length) {
+                    tx = targetPts[i].x; ty = targetPts[i].y; tz = targetPts[i].z;
+                } else {
+                    const a = Math.random() * Math.PI * 2;
+                    const r = 150 + Math.random() * 50;
+                    tx = Math.cos(a) * r;
+                    ty = Math.sin(a) * r;
+                    tz = (Math.random() - 0.5) * 100;
+                }
+
+                const cur = {
+                    x: pos[idx * 3],
+                    y: pos[idx * 3 + 1],
+                    z: pos[idx * 3 + 2],
+                    r: col[idx * 3],
+                    g: col[idx * 3 + 1],
+                    b: col[idx * 3 + 2]
+                };
+                const tCol = Math.random() > 0.5 ? c1 : c2;
+
+                new TWEEN.Tween(cur)
+                    .to({ x: tx, y: ty, z: tz, r: tCol.r, g: tCol.g, b: tCol.b }, 1400 + Math.random() * 900)
+                    .easing(TWEEN.Easing.Exponential.Out)
+                    .onUpdate(() => {
+                        pos[idx * 3] = cur.x;
+                        pos[idx * 3 + 1] = cur.y;
+                        pos[idx * 3 + 2] = cur.z;
+                        col[idx * 3] = cur.r;
+                        col[idx * 3 + 1] = cur.g;
+                        col[idx * 3 + 2] = cur.b;
+                    })
+                    .onComplete(() => {
+                        finished++;
+                        // 留小部分粒子不必等待，提升交互感受
+                        if (finished >= config.particleCount - Math.floor(config.particleCount * 0.003)) {
+                            isTransitioning = false;
+                            showPromptAgain();
+                        }
+                    })
+                    .start();
+            }
+        }
+
+        function showPromptAgain() {
+            const ui = document.getElementById('ui-layer');
+            if (!ui) return;
+            setTimeout(() => {
+                ui.style.opacity = '1';
+            }, 500);
+        }
+
+        // ---------- 材质与创建 ----------
+
+        function createSharpTexture() {
+            const c = document.createElement('canvas'); c.width = 64; c.height = 64;
+            const ctx = c.getContext('2d');
+            const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+            g.addColorStop(0, 'rgba(255, 255, 255, 1)');
+            g.addColorStop(0.4, 'rgba(255, 255, 255, 0.8)');
+            g.addColorStop(0.6, 'rgba(255, 255, 255, 0.2)');
+            g.addColorStop(1, 'transparent');
+            ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 64);
+            const tx = new THREE.Texture(c);
+            tx.needsUpdate = true;
+            return tx;
+        }
+
+        function createGalaxy() {
+            // geometry 重建（基于 config.particleCount）
+            geometry = new THREE.BufferGeometry();
+            const pos = new Float32Array(config.particleCount * 3);
+            const col = new Float32Array(config.particleCount * 3);
+            const size = new Float32Array(config.particleCount);
+            const c = new THREE.Color(config.colors.gold[1]);
+
+            for (let i = 0; i < config.particleCount; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const r = 50 + Math.random() * 200;
+                const spiral = angle + r * 0.05;
+                pos[i * 3] = Math.cos(spiral) * r;
+                pos[i * 3 + 1] = Math.sin(spiral) * r;
+                pos[i * 3 + 2] = (Math.random() - 0.5) * 80;
+                col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
+                size[i] = Math.random();
+            }
+
+            geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+            geometry.setAttribute('color', new THREE.BufferAttribute(col, 3));
+            geometry.setAttribute('size', new THREE.BufferAttribute(size, 1));
+
+            const tex = createSharpTexture();
+
+            const mat = new THREE.PointsMaterial({
+                size: config.baseSize,
+                vertexColors: true,
+                map: tex,
+                blending: THREE.AdditiveBlending,
+                depthTest: false,
+                transparent: true,
+                opacity: 0.95
+            });
+
+            if (particles) {
+                scene.remove(particles);
+                particles.geometry.dispose && particles.geometry.dispose();
+                particles.material.dispose && particles.material.dispose();
+            }
+            particles = new THREE.Points(geometry, mat);
+            scene.add(particles);
+        }
+
+        // ---------- 预加载文本/心形点阵（异步逐步生成以免阻塞） ----------
+        async function preloadShapes() {
+            // 放入球形为起始形状
+            shapeCache.push(generateSphere());
+
+            // 逐项生成 timeline 字形（间隔短暂停顿，避免卡顿）
+            for (let t of timeline) {
+                // 小延迟，给浏览器喘息
+                await new Promise(r => setTimeout(r, 20));
+                let pts;
+                if (t.type === 'heart') pts = generateHeart(t.title, t.sub);
+                else pts = generateText(t.date, t.title, t.sub);
+                shapeCache.push(pts);
+            }
+        }
+
+        // ---------- 文本/心形生成（自适应屏幕） ----------
+        function generateText(t1, t2, t3) {
+            const mobile = isMobileDevice();
+
+            const W = mobile ? 1200 : 2048;
+            const H = mobile ? 600 : 1024;
+            const c = document.createElement('canvas'); c.width = W; c.height = H;
+            const ctx = c.getContext('2d');
+
+            ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+            ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
+
+            // 字体大小根据屏幕宽度缩放
+            const f1 = mobile ? Math.round(W * 0.05) : 110; // date
+            const f2 = mobile ? Math.round(W * 0.075) : 170; // title
+            const f3 = mobile ? Math.round(W * 0.045) : 100; // sub
+
+            ctx.font = `bold ${f1}px "Times New Roman"`;
+            ctx.fillText(t1, W / 2, H * 0.25);
+
+            ctx.font = `900 ${f2}px "Microsoft YaHei"`;
+            wrapText(ctx, t2, W / 2, H * 0.55, W * 0.9, f2 + 8);
+
+            ctx.font = `bold ${f3}px "Microsoft YaHei"`;
+            wrapText(ctx, t3, W / 2, H * 0.75, W * 0.9, f3 + 6);
+
+            return scan(c);
+        }
+
+        // 简单换行：当标题过长时移动端也能显示
+        function wrapText(ctx, text, x, y, maxWidth, lineHeight) {
+            if (ctx.measureText(text).width <= maxWidth) {
+                ctx.fillText(text, x, y);
+                return;
+            }
+            const words = text.split(' ');
+            let line = '';
+            let testLine = '';
+            let lineY = y;
+            for (let n = 0; n < words.length; n++) {
+                testLine = line + words[n] + ' ';
+                if (ctx.measureText(testLine).width > maxWidth && n > 0) {
+                    ctx.fillText(line.trim(), x, lineY);
+                    line = words[n] + ' ';
+                    lineY += lineHeight;
+                } else {
+                    line = testLine;
+                }
+            }
+            if (line) ctx.fillText(line.trim(), x, lineY);
+        }
+
+        function generateHeart(t1, t2) {
+            const mobile = isMobileDevice();
+            const W = mobile ? 1200 : 2048;
+            const H = mobile ? 600 : 1024;
+            const c = document.createElement('canvas'); c.width = W; c.height = H;
+            const ctx = c.getContext('2d');
+
+            ctx.fillStyle = '#000';
+            ctx.fillRect(0, 0, W, H);
+            ctx.fillStyle = '#fff';
+            ctx.textAlign = 'center';
+            ctx.font = mobile ? `900 ${Math.round(W * 0.07)}px "Microsoft YaHei"` : '900 150px "Microsoft YaHei"';
+            ctx.fillText(t1, W / 2, mobile ? H * 0.4 : 450);
+            ctx.font = mobile ? `bold ${Math.round(W * 0.045)}px "Microsoft YaHei"` : 'bold 110px "Microsoft YaHei"';
+            ctx.fillText(t2, W / 2, mobile ? H * 0.6 : 650);
+
+            let pts = scan(c);
+
+            // 心形轮廓点，比例根据手机缩放
+            const heartScale = mobile ? 2.6 : 5;
+            for (let i = 0; i < 6000; i++) {
+                const t = Math.random() * Math.PI * 2;
+                const x = 16 * Math.pow(Math.sin(t), 3);
+                const y = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
+                pts.push({ x: x * heartScale, y: y * heartScale, z: 0 });
+            }
+            return pts;
+        }
+
+        // ---------- Scan：从 canvas 提取点阵（step 在移动端放大以降算力） ----------
+        function scan(c) {
+            const ctx = c.getContext('2d');
+            const d = ctx.getImageData(0, 0, c.width, c.height).data;
+            const pts = [];
+            // step 越大，点越稀，性能越好
+            const mobile = isMobileDevice();
+            const step = mobile ? 6 : 4;
+            const scale = mobile ? 0.16 : 0.18; // 缩放系数
+            for (let y = 0; y < c.height; y += step) {
+                for (let x = 0; x < c.width; x += step) {
+                    if (d[(y * c.width + x) * 4] > 128) {
+                        pts.push({
+                            x: (x - c.width / 2) * scale,
+                            y: -(y - c.height / 2) * scale,
+                            z: 0
+                        });
+                    }
+                }
+            }
+            return pts;
+        }
+
+        function generateSphere() {
+            const pts = [];
+            for (let i = 0; i < config.particleCount; i++) {
+                const r = 80 + Math.random() * 20;
+                const t = Math.random() * Math.PI * 2;
+                const p = Math.acos(2 * Math.random() - 1);
+                pts.push({
+                    x: r * Math.sin(p) * Math.cos(t),
+                    y: r * Math.sin(p) * Math.sin(t),
+                    z: r * Math.cos(p)
+                });
+            }
+            return pts;
+        }
+
+        // ---------- Resize 处理（动态调整 camera & renderer） ----------
+        function onResize() {
+            const mobile = isMobileDevice();
+
+            // 当转屏或尺寸变化时，可能需要调整 particle 数量和相应几何（这里保持粒子数不变以避免重新构筑开销）
+            if (camera) {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.fov = mobile ? 90 : 75;
+                camera.position.z = mobile ? 260 : 180;
+                camera.updateProjectionMatrix();
+            }
+            if (renderer) {
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                renderer.domElement.style.height = "calc(var(--vh) * 100)";
+            }
+        }
+
+        // ---------- 动画主循环 ----------
+        function animate() {
+            requestAnimationFrame(animate);
+            TWEEN.update();
+            const time = Date.now() * 0.001;
+
+            if (isGalaxyMode) {
+                if (particles) {
+                    particles.rotation.y += 0.002;
+                    particles.rotation.z = Math.sin(time * 0.1) * 0.05;
+                }
+            } else {
+                if (particles) {
+                    particles.rotation.y += (0 - particles.rotation.y) * 0.05;
+                    particles.rotation.z += (0 - particles.rotation.z) * 0.05;
+                    particles.rotation.x = Math.sin(time * 0.5) * 0.02;
+                }
+            }
+
+            if (geometry) {
+                geometry.attributes.position && (geometry.attributes.position.needsUpdate = true);
+                geometry.attributes.color && (geometry.attributes.color.needsUpdate = true);
+            }
+
+            renderer && renderer.render(scene, camera);
+        }
+
+        // 启动
+        init();
+    </script>
+</body>
+</html>
